@@ -25,7 +25,13 @@ std::wstring currentTimeStamp()
     return oss.str();
 }
 
-std::unordered_map<DWORD, std::wstring> snapshotprocesses()
+struct ProcessInfo
+{
+    std::wstring name;
+    DWORD ppid;
+};
+
+std::unordered_map<DWORD, ProcessInfo> snapshotprocesses()
     {
         HANDLE handle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if(handle == INVALID_HANDLE_VALUE)
@@ -37,7 +43,8 @@ std::unordered_map<DWORD, std::wstring> snapshotprocesses()
         HandleGuard snapshot(handle);
         PROCESSENTRY32W pe{};
         pe.dwSize = sizeof(pe);
-        std::unordered_map<DWORD, std::wstring> result;
+
+        std::unordered_map<DWORD, ProcessInfo> result;
         if(!Process32FirstW(snapshot.get(), &pe))
         {
             std::wcerr << GetLastError() << std::endl;
@@ -45,7 +52,11 @@ std::unordered_map<DWORD, std::wstring> snapshotprocesses()
         }
         do
         {
-            result[pe.th32ProcessID] = pe.szExeFile;
+            result[pe.th32ProcessID] = ProcessInfo
+            {
+                pe.szExeFile,
+                pe.th32ParentProcessID
+            };
         }
         while(Process32NextW(snapshot.get(), &pe));
         return result;
@@ -66,20 +77,24 @@ int main()
     {
         Sleep(2000);
         auto curr = snapshotprocesses();
-        for(const auto& [pid,name] : curr)
+        for(const auto& [pid, info] : curr)
         {
             if(!prev.contains(pid))
             {
-                std::wstring line = L"[" + currentTimeStamp() + L"] [+] " + std::to_wstring(pid) + L": " + name;
+                std::wstring line = L"[" + currentTimeStamp() + L"] [+] "
+                + std::to_wstring(pid) + L" (PPID: " + std::to_wstring(info.ppid) + L"): "
+                + info.name;
                 std::wcout << line << std::endl;
                 logFile << line << std::endl;
             }
         }
-        for(const auto& [pid,name] : prev)
+        for(const auto& [pid,info] : prev)
         {
             if(!curr.contains(pid))
             {
-                std::wstring line = L"[" + currentTimeStamp() + L"] [-] " + std::to_wstring(pid) + L": " + name;
+                std::wstring line = L"[" + currentTimeStamp() + L"] [-] "
+                + std::to_wstring(pid) + L" (PPID: " + std::to_wstring(info.ppid) + L"): "
+                + info.name;
                 std::wcout << line << std::endl;
                 logFile << line << std::endl;
             }
